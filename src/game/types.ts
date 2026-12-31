@@ -215,8 +215,10 @@ export interface TrailPoint {
 export interface PlayerShip {
   x: number;
   y: number;
+  targetY: number | null;
   vx: number;
   vy: number;
+  smoothVy: number;
   angle: number;
   hp: number;
   maxHp: number;

@@ -9,6 +9,7 @@ import {
   Play,
   RotateCcw,
   Send,
+  Share2,
   Shield,
   Sparkles,
   Trophy,
@@ -31,6 +32,7 @@ import {
 import { loadSavedNickname, submitScore } from './game/leaderboard';
 import { HangarRecords, loadRecords } from './game/records';
 import { renderWorld } from './game/renderer';
+import { ShareHighlight } from './game/shareCard';
 import { DifficultyMode, ERAS, HudSnapshot, TOTAL_LIGHT_YEARS, WorldState } from './game/types';
 import { UPGRADE_POOL } from './game/upgrades';
 
@@ -53,6 +55,7 @@ export default function App() {
   const [difficulty, setDifficulty] = useState<DifficultyMode>('standard');
   const [showRecords, setShowRecords] = useState(false);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
+  const [openShareDirectly, setOpenShareDirectly] = useState(false);
   const [showCustomizer, setShowCustomizer] = useState(false);
   const [shipCustom, setShipCustom] = useState<ShipCustomization>(() => loadShipCustomization());
   const [records, setRecords] = useState<HangarRecords>(() => loadRecords());
@@ -331,10 +334,14 @@ export default function App() {
           sound.unlock();
           const rect = e.currentTarget.getBoundingClientRect();
           if (e.pointerType === 'touch') {
-            // Track primary steering finger independently from right-hand buttons (multi-touch!)
             if (!activeTouchRef.current) {
               activeTouchRef.current = { id: e.pointerId, lastX: e.clientX, lastY: e.clientY };
               inputRef.current.pointerActive = false;
+              try {
+                e.currentTarget.setPointerCapture(e.pointerId);
+              } catch {
+                // ignore
+              }
             }
           } else {
             inputRef.current.pointerActive = true;
@@ -658,7 +665,10 @@ export default function App() {
                 type="button"
                 className="btn-secondary"
                 style={{ width: 'auto', padding: '12px 15px' }}
-                onClick={() => setShowLeaderboard(true)}
+                onClick={() => {
+                  setOpenShareDirectly(false);
+                  setShowLeaderboard(true);
+                }}
               >
                 <Globe size={16} color="#72e4ff" />
                 全服榜
@@ -830,18 +840,33 @@ export default function App() {
                 : '你的船体化作了星尘，但你在暗区里点亮的航标与构筑的航道依然闪耀，指引后来者以银光疾驰而过。'}
             </div>
 
-            {/* Cloud Leaderboard Submit Bar */}
+            {/* Cloud Leaderboard Submit & Share Bar */}
             <div className="lb-submit-bar">
               {submitState.status === 'done' ? (
                 <div className="lb-submit-done">
                   <span style={{ color: '#6ce5b1', fontWeight: 700 }}>{submitState.message}</span>
-                  <button
-                    type="button"
-                    className="hud-icon-btn active"
-                    onClick={() => setShowLeaderboard(true)}
-                  >
-                    <Globe size={14} /> 查看全服榜
-                  </button>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      type="button"
+                      className="hud-icon-btn active"
+                      onClick={() => {
+                        setOpenShareDirectly(true);
+                        setShowLeaderboard(true);
+                      }}
+                    >
+                      <Share2 size={14} /> 分享战绩
+                    </button>
+                    <button
+                      type="button"
+                      className="hud-icon-btn"
+                      onClick={() => {
+                        setOpenShareDirectly(false);
+                        setShowLeaderboard(true);
+                      }}
+                    >
+                      <Globe size={14} /> 榜单
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div className="lb-submit-form">
@@ -865,6 +890,17 @@ export default function App() {
                     <Send size={14} />
                     {submitState.status === 'submitting' ? '上传中…' : '提交全服榜'}
                   </button>
+                  <button
+                    type="button"
+                    className="hud-icon-btn"
+                    title="生成战绩海报分享"
+                    onClick={() => {
+                      setOpenShareDirectly(true);
+                      setShowLeaderboard(true);
+                    }}
+                  >
+                    <Share2 size={14} />
+                  </button>
                 </div>
               )}
               {submitState.status === 'error' && (
@@ -886,11 +922,33 @@ export default function App() {
         </div>
       )}
 
-      {/* Global Leaderboard Modal */}
+      {/* Global Leaderboard & Share Poster Modal */}
       {showLeaderboard && (
         <LeaderboardModal
           initialMode={hud.phase === 'title' ? difficulty : hud.difficulty}
-          onClose={() => setShowLeaderboard(false)}
+          shipCustom={shipCustom}
+          openShareDirectly={openShareDirectly}
+          initialShareHighlight={
+            hud.phase === 'arrived' || hud.phase === 'destroyed'
+              ? ({
+                  nickname: nickname.trim() || '匿名先驱',
+                  mode: hud.difficulty,
+                  rank: submitState.rank,
+                  score: hud.score,
+                  arrived: hud.phase === 'arrived',
+                  arrivalYear: hud.worldYear,
+                  lightYears: hud.difficulty === 'endless' ? hud.totalEndlessLy : hud.lightYears,
+                  endlessLoop: hud.loopNumber,
+                  eraLevel: hud.eraIndex + 1,
+                  maxCombo: hud.maxCombo,
+                  chips: hud.pickedUpgrades.map((u) => u.name),
+                } satisfies ShareHighlight)
+              : null
+          }
+          onClose={() => {
+            setShowLeaderboard(false);
+            setOpenShareDirectly(false);
+          }}
         />
       )}
 

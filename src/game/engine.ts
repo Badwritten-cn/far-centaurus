@@ -278,8 +278,10 @@ export function createWorld(
     player: {
       x: 160,
       y: 0,
+      targetY: null,
       vx: ERAS[0].baseSpeed,
       vy: 0,
+      smoothVy: 0,
       angle: 0,
       hp: difficulty === 'hardcore' ? 3 : 4,
       maxHp: difficulty === 'hardcore' ? 3 : 4,
@@ -539,9 +541,11 @@ export function triggerBigSleep(w: WorldState): boolean {
   p.eraIndex = nextEraIndex;
   p.x = Math.max(180, ghostX - 360);
   p.y = ghostY + (ghostY > 0 ? -56 : 56);
+  p.targetY = p.y;
   w.cameraX = Math.max(0, p.x - 220);
   p.vx = newEra.baseSpeed * 1.32;
   p.vy = 0;
+  p.smoothVy = 0;
   p.hp = Math.min(p.maxHp, p.hp + 1);
   p.boostEnergy = 100;
   p.invulnTimer = 2.2;
@@ -619,6 +623,8 @@ function advanceEndlessLoop(w: WorldState) {
 
   w.player.x = 180;
   w.player.y = 0;
+  w.player.targetY = null;
+  w.player.smoothVy = 0;
   w.player.hp = Math.min(w.player.maxHp, w.player.hp + 2);
   w.player.invulnTimer = 2.5;
   w.player.trail = [];
@@ -734,11 +740,13 @@ export function stepWorld(
     }
   }
 
-  // Steering & Boost (Separate mouse boost vs dedicated mobile touchBoost button!)
+  // Steering & Boost — critically-damped zero-jitter target tracking for BOTH PC & Mobile!
   const keyMoveY = (input.down ? 1 : 0) - (input.up ? 1 : 0);
   const keyMoveX = (input.right ? 1 : 0) - (input.left ? 1 : 0);
 
-  const wantsBoost = (input.boost || input.mouseBoostDown || input.touchBoost) && p.boostEnergy > 4;
+  // Hysteresis prevents rapid on/off boost chattering when holding click/Shift at low energy!
+  const boostHeld = input.boost || input.mouseBoostDown || input.touchBoost;
+  const wantsBoost = boostHeld && (p.isBoosting ? p.boostEnergy > 1 : p.boostEnergy >= 18);
   p.isBoosting = wantsBoost;
   if (p.isBoosting) {
     p.boostEnergy = Math.max(0, p.boostEnergy - dt * 36 * w.mods.boostDrainMult);
@@ -749,7 +757,7 @@ export function stepWorld(
 
   const slingshotMult = p.slingshotBoostTimer > 0 ? 1.65 : 1.0;
   const bossSpeedCap = activeBoss ? Math.min(330, era.baseSpeed) : era.baseSpeed;
-  const touchXImpulse = Math.max(-140, Math.min(140, input.touchDragPendingX * 9));
+  const touchXImpulse = Math.max(-110, Math.min(110, input.touchDragPendingX * 5.5));
   const targetSpeedX =
     (bossSpeedCap +
       (p.isBoosting ? era.boostBonus * (activeBoss ? 0.42 : 1) : 0) +
@@ -757,27 +765,34 @@ export function stepWorld(
       touchXImpulse) *
     slingshotMult;
 
-  p.vx += (targetSpeedX - p.vx) * Math.min(1, dt * 5.5);
+  p.vx += (targetSpeedX - p.vx) * (1 - Math.exp(-6.5 * dt));
 
-  if (Math.abs(input.touchDragPendingY) > 0.01) {
-    // Relative finger drag on mobile: move ship smoothly with zero thumb occlusion!
-    const worldDeltaY = (input.touchDragPendingY / scale) * 1.25;
-    p.y += worldDeltaY;
-    p.vy = Math.max(-460, Math.min(460, worldDeltaY / Math.max(dt, 0.016)));
+  const camYFactor = lvH < 900 ? 0.34 : 0.2;
+  const prevY = p.y;
+
+  // Touch relative drag ONLY updates p.targetY (never mutates p.y directly & never double-integrates!)
+  if (Math.abs(input.touchDragPendingY) > 0.001) {
+    const baseY = p.targetY ?? p.y;
+    const deltaWorldY = (input.touchDragPendingY / scale) * 1.15;
+    p.targetY = Math.max(-CORRIDOR_HALF_H, Math.min(CORRIDOR_HALF_H, baseY + deltaWorldY));
     input.touchDragPendingY = 0;
-    input.touchDragPendingX = 0;
-  } else if (keyMoveY !== 0) {
-    const targetVy = keyMoveY * (350 + p.eraIndex * 34);
-    p.vy += (targetVy - p.vy) * Math.min(1, dt * 9.5);
-  } else if (input.pointerActive) {
-    const pointerWorldY = (input.pointerScreenY - viewportH * 0.5) / scale + w.cameraY;
-    const diffY = pointerWorldY - p.y;
-    const targetVy = Math.max(-440, Math.min(440, diffY * 5.0));
-    p.vy += (targetVy - p.vy) * Math.min(1, dt * 10);
-  } else {
-    p.vy *= Math.max(0, 1 - dt * 6.0);
   }
-  input.touchDragPendingX *= 0.5;
+  input.touchDragPendingX *= Math.exp(-14 * dt);
+
+  if (keyMoveY !== 0) {
+    // Keyboard steering takes clean control
+    p.targetY = null;
+    const targetVy = keyMoveY * (350 + p.eraIndex * 34);
+    p.vy += (targetVy - p.vy) * (1 - Math.exp(-11 * dt));
+  } else if (input.pointerActive) {
+    // PC mouse: solve exact algebraic fixed point of cameraY = p.y * camYFactor
+    // so pointer screen Y maps 1:1 to a steady world Y with ZERO camera feedback oscillation!
+    const screenOffsetY = (input.pointerScreenY - viewportH * 0.5) / scale;
+    const steadyWorldY = screenOffsetY / (1 - camYFactor);
+    p.targetY = Math.max(-CORRIDOR_HALF_H, Math.min(CORRIDOR_HALF_H, steadyWorldY));
+  } else if (p.targetY === null) {
+    p.vy *= Math.exp(-7 * dt);
+  }
 
   if (w.autoFire) {
     p.fireCooldown -= dt;
@@ -796,12 +811,21 @@ export function stepWorld(
 
     if (dist < bh.gravityRadius && dist > 1) {
       const pull = (bh.pullStrength / Math.max(dist * dist, 2400)) * dt;
-      p.vx += (dx / dist) * pull * 0.52;
-      p.vy += (dy / dist) * pull * 1.32;
+      p.vx += (dx / dist) * pull * 0.5;
+      const pullY = (dy / dist) * pull * 1.15;
+      if (p.targetY !== null) {
+        p.targetY = Math.max(-CORRIDOR_HALF_H, Math.min(CORRIDOR_HALF_H, p.targetY + pullY * 0.14));
+      } else {
+        p.vy += pullY;
+      }
 
       if (dist < bh.coreRadius + 8 && p.invulnTimer <= 0) {
         damagePlayer(w, '吸入黑洞视界！', 'blackhole');
-        p.vy = (p.y >= bh.y ? 1 : -1) * 320;
+        const ejectDir = p.y >= bh.y ? 1 : -1;
+        p.vy = ejectDir * 280;
+        if (p.targetY !== null) {
+          p.targetY = Math.max(-CORRIDOR_HALF_H, Math.min(CORRIDOR_HALF_H, bh.y + ejectDir * (bh.coreRadius + 90)));
+        }
         p.vx = era.baseSpeed * 1.25;
       } else if (dist > bh.coreRadius + 10 && dist < bh.ringRadius + 38) {
         if (!bh.triggered) {
@@ -885,16 +909,36 @@ export function stepWorld(
     }
   }
 
+  // Integrate horizontal & vertical position with critically-damped smoothing (ZERO jitter!)
   p.x += p.vx * dt;
-  p.y += p.vy * dt;
+  if (p.targetY !== null) {
+    const diff = p.targetY - p.y;
+    if (Math.abs(diff) < 0.35) {
+      p.y = p.targetY;
+    } else {
+      const followRate = 1 - Math.exp(-12.5 * dt);
+      const maxStep = (540 + p.eraIndex * 45) * dt;
+      const step = Math.max(-maxStep, Math.min(maxStep, diff * followRate));
+      p.y += step;
+    }
+    p.vy = (p.y - prevY) / Math.max(dt, 0.008);
+  } else {
+    p.y += p.vy * dt;
+  }
+
   if (p.y < -CORRIDOR_HALF_H) {
     p.y = -CORRIDOR_HALF_H;
-    p.vy = Math.max(0, p.vy * -0.2);
+    p.vy = Math.max(0, p.vy * -0.15);
   } else if (p.y > CORRIDOR_HALF_H) {
     p.y = CORRIDOR_HALF_H;
-    p.vy = Math.min(0, p.vy * -0.2);
+    p.vy = Math.min(0, p.vy * -0.15);
   }
-  p.angle = Math.atan2(p.vy, Math.max(180, p.vx)) * 0.72;
+
+  // Low-pass filtered velocity & banking angle so the ship glides like silk with zero nose wag!
+  p.smoothVy += (p.vy - p.smoothVy) * (1 - Math.exp(-10 * dt));
+  const rawAngle = Math.atan2(p.smoothVy, Math.max(260, p.vx)) * 0.58;
+  const clampedAngle = Math.max(-0.36, Math.min(0.36, rawAngle));
+  p.angle += (clampedAngle - p.angle) * (1 - Math.exp(-11 * dt));
 
   p.trail.push({ x: p.x - Math.cos(p.angle) * 16, y: p.y - Math.sin(p.angle) * 16 });
   if (p.trail.length > (p.eraIndex >= 3 ? 34 : 22)) p.trail.shift();
@@ -1358,9 +1402,9 @@ export function stepWorld(
   }
 
   const targetCamX = p.x - lvW * (isCompactPortrait ? 0.2 : 0.25);
-  const targetCamY = p.y * (lvH < 900 ? 0.36 : 0.22);
-  w.cameraX += (targetCamX - w.cameraX) * Math.min(1, dt * 8);
-  w.cameraY += (targetCamY - w.cameraY) * Math.min(1, dt * 6);
+  const targetCamY = p.y * camYFactor;
+  w.cameraX += (targetCamX - w.cameraX) * (1 - Math.exp(-9 * dt));
+  w.cameraY += (targetCamY - w.cameraY) * (1 - Math.exp(-7 * dt));
 
   updateParticlesAndFX(w, dt);
 
