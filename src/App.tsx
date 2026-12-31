@@ -1,18 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Crosshair,
+  Globe,
   Heart,
   Home,
   Moon,
   Pause,
   Play,
   RotateCcw,
+  Send,
   Shield,
   Trophy,
   Volume2,
   VolumeX,
   Zap,
 } from 'lucide-react';
+import { LeaderboardModal } from './components/LeaderboardModal';
 import { sound } from './engine/sound';
 import {
   createWorld,
@@ -22,6 +25,7 @@ import {
   stepWorld,
   triggerBigSleep,
 } from './game/engine';
+import { loadSavedNickname, submitScore } from './game/leaderboard';
 import { HangarRecords, loadRecords } from './game/records';
 import { renderWorld } from './game/renderer';
 import { DifficultyMode, ERAS, HudSnapshot, TOTAL_LIGHT_YEARS, WorldState } from './game/types';
@@ -45,7 +49,14 @@ export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [difficulty, setDifficulty] = useState<DifficultyMode>('standard');
   const [showRecords, setShowRecords] = useState(false);
+  const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [records, setRecords] = useState<HangarRecords>(() => loadRecords());
+  const [nickname, setNickname] = useState<string>(() => loadSavedNickname());
+  const [submitState, setSubmitState] = useState<{
+    status: 'idle' | 'submitting' | 'done' | 'error';
+    rank: number | null;
+    message?: string;
+  }>({ status: 'idle', rank: null });
 
   const worldRef = useRef<WorldState>(createWorld('title', 'standard'));
   const inputRef = useRef<InputState>({
@@ -73,11 +84,42 @@ export default function App() {
       const m = modeOverride ?? difficulty;
       sound.unlock();
       sound.playSlingshot();
+      setSubmitState({ status: 'idle', rank: null });
+      setShowLeaderboard(false);
       worldRef.current = createWorld('playing', m);
       setHud(getHudSnapshot(worldRef.current));
     },
     [difficulty]
   );
+
+  const handleSubmitLeaderboard = async () => {
+    if (submitState.status === 'submitting' || submitState.status === 'done') return;
+    setSubmitState({ status: 'submitting', rank: null });
+    const res = await submitScore({
+      nickname: nickname.trim() || '匿名先驱',
+      mode: hud.difficulty,
+      score: hud.score,
+      grade: computeRank(hud.score, hud.phase === 'arrived'),
+      arrived: hud.phase === 'arrived',
+      arrivalYear: hud.worldYear,
+      lightYears: hud.difficulty === 'endless' ? hud.totalEndlessLy : hud.lightYears,
+      endlessLoop: hud.loopNumber,
+      eraLevel: hud.eraIndex + 1,
+      maxCombo: hud.maxCombo,
+      bossesDefeated: hud.bossesDefeated,
+      chips: hud.pickedUpgrades.map((u) => u.name),
+    });
+    if (res.ok) {
+      sound.playUpgradeSelect();
+      setSubmitState({
+        status: 'done',
+        rank: res.rank,
+        message: res.rank ? `已上榜！当前位列全服第 #${res.rank} 名` : '成绩已同步至云端',
+      });
+    } else {
+      setSubmitState({ status: 'error', rank: null, message: res.error || '提交失败' });
+    }
+  };
 
   const returnToTitle = useCallback(() => {
     setRecords(loadRecords());
@@ -129,6 +171,10 @@ export default function App() {
   // Keyboard controls
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const activeTag = document.activeElement?.tagName;
+      if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') {
+        return;
+      }
       const key = e.key.toLowerCase();
       if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(key)) {
         e.preventDefault();
@@ -582,10 +628,21 @@ export default function App() {
               </div>
             </div>
 
-            <button type="button" className="btn-launch" onClick={() => startRun()}>
-              <Play size={18} fill="currentColor" />
-              立即启航（最高 {records.bestScore.toLocaleString()} 分）
-            </button>
+            <div className="btn-row">
+              <button type="button" className="btn-launch" onClick={() => startRun()}>
+                <Play size={18} fill="currentColor" />
+                立即启航（最高 {records.bestScore.toLocaleString()} 分）
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                style={{ width: 'auto', padding: '12px 18px' }}
+                onClick={() => setShowLeaderboard(true)}
+              >
+                <Globe size={17} color="#72e4ff" />
+                全服排行榜
+              </button>
+            </div>
 
             <button
               type="button"
@@ -752,6 +809,50 @@ export default function App() {
                 : '你的船体化作了星尘，但你在暗区里点亮的航标与构筑的航道依然闪耀，指引后来者以银光疾驰而过。'}
             </div>
 
+            {/* Cloud Leaderboard Submit Bar */}
+            <div className="lb-submit-bar">
+              {submitState.status === 'done' ? (
+                <div className="lb-submit-done">
+                  <span style={{ color: '#6ce5b1', fontWeight: 700 }}>{submitState.message}</span>
+                  <button
+                    type="button"
+                    className="hud-icon-btn active"
+                    onClick={() => setShowLeaderboard(true)}
+                  >
+                    <Globe size={14} /> 查看全服榜
+                  </button>
+                </div>
+              ) : (
+                <div className="lb-submit-form">
+                  <input
+                    type="text"
+                    className="lb-input"
+                    maxLength={16}
+                    placeholder="输入昵称冲榜（如：比尔舰长）"
+                    value={nickname}
+                    onChange={(e) => setNickname(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') void handleSubmitLeaderboard();
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="lb-submit-btn"
+                    disabled={submitState.status === 'submitting' || hud.score < 10}
+                    onClick={() => void handleSubmitLeaderboard()}
+                  >
+                    <Send size={14} />
+                    {submitState.status === 'submitting' ? '上传中…' : '提交全服榜'}
+                  </button>
+                </div>
+              )}
+              {submitState.status === 'error' && (
+                <div style={{ fontSize: '0.78rem', color: '#ff7a7a', marginTop: 6 }}>
+                  {submitState.message}
+                </div>
+              )}
+            </div>
+
             <div className="btn-row">
               <button type="button" className="btn-launch" onClick={() => startRun()}>
                 <RotateCcw size={17} /> 再来一局 [R]
@@ -762,6 +863,14 @@ export default function App() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Global Leaderboard Modal */}
+      {showLeaderboard && (
+        <LeaderboardModal
+          initialMode={hud.phase === 'title' ? difficulty : hud.difficulty}
+          onClose={() => setShowLeaderboard(false)}
+        />
       )}
     </div>
   );

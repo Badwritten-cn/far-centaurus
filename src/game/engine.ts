@@ -1416,6 +1416,7 @@ export function getHudSnapshot(w: WorldState): HudSnapshot {
     score: Math.round(w.score),
     bestScore: Math.max(w.bestScore, Math.round(w.score)),
     comboCount: w.comboCount,
+    maxCombo: w.maxCombo,
     comboMult: getComboMult(w.comboCount),
     legacyMult: w.legacyMult,
     slingshotCount: w.slingshotCount,

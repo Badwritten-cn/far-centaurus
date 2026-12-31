@@ -425,6 +425,7 @@ export interface HudSnapshot {
   score: number;
   bestScore: number;
   comboCount: number;
+  maxCombo: number;
   comboMult: number;
   legacyMult: number;
   slingshotCount: number;
