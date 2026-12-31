@@ -10,13 +10,16 @@ import {
   RotateCcw,
   Send,
   Shield,
+  Sparkles,
   Trophy,
   Volume2,
   VolumeX,
   Zap,
 } from 'lucide-react';
 import { LeaderboardModal } from './components/LeaderboardModal';
+import { ShipCustomizerModal } from './components/ShipCustomizerModal';
 import { sound } from './engine/sound';
+import { loadShipCustomization, saveShipCustomization, ShipCustomization } from './game/customization';
 import {
   createWorld,
   getHudSnapshot,
@@ -50,6 +53,8 @@ export default function App() {
   const [difficulty, setDifficulty] = useState<DifficultyMode>('standard');
   const [showRecords, setShowRecords] = useState(false);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
+  const [showCustomizer, setShowCustomizer] = useState(false);
+  const [shipCustom, setShipCustom] = useState<ShipCustomization>(() => loadShipCustomization());
   const [records, setRecords] = useState<HangarRecords>(() => loadRecords());
   const [nickname, setNickname] = useState<string>(() => loadSavedNickname());
   const [submitState, setSubmitState] = useState<{
@@ -79,6 +84,12 @@ export default function App() {
   const [hud, setHud] = useState<HudSnapshot>(() => getHudSnapshot(worldRef.current));
   const [soundOn, setSoundOn] = useState(true);
 
+  const handleUpdateShipCustom = useCallback((next: ShipCustomization) => {
+    setShipCustom(next);
+    saveShipCustomization(next);
+    worldRef.current.shipCustom = next;
+  }, []);
+
   const startRun = useCallback(
     (modeOverride?: DifficultyMode) => {
       const m = modeOverride ?? difficulty;
@@ -86,10 +97,11 @@ export default function App() {
       sound.playSlingshot();
       setSubmitState({ status: 'idle', rank: null });
       setShowLeaderboard(false);
-      worldRef.current = createWorld('playing', m);
+      setShowCustomizer(false);
+      worldRef.current = createWorld('playing', m, shipCustom);
       setHud(getHudSnapshot(worldRef.current));
     },
-    [difficulty]
+    [difficulty, shipCustom]
   );
 
   const handleSubmitLeaderboard = async () => {
@@ -123,9 +135,9 @@ export default function App() {
 
   const returnToTitle = useCallback(() => {
     setRecords(loadRecords());
-    worldRef.current = createWorld('title', difficulty);
+    worldRef.current = createWorld('title', difficulty, shipCustom);
     setHud(getHudSnapshot(worldRef.current));
-  }, [difficulty]);
+  }, [difficulty, shipCustom]);
 
   const togglePause = useCallback(() => {
     const w = worldRef.current;
@@ -636,11 +648,20 @@ export default function App() {
               <button
                 type="button"
                 className="btn-secondary"
-                style={{ width: 'auto', padding: '12px 18px' }}
+                style={{ width: 'auto', padding: '12px 15px' }}
+                onClick={() => setShowCustomizer(true)}
+              >
+                <Sparkles size={16} color="#e8c27a" />
+                星舰装扮
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                style={{ width: 'auto', padding: '12px 15px' }}
                 onClick={() => setShowLeaderboard(true)}
               >
-                <Globe size={17} color="#72e4ff" />
-                全服排行榜
+                <Globe size={16} color="#72e4ff" />
+                全服榜
               </button>
             </div>
 
@@ -870,6 +891,15 @@ export default function App() {
         <LeaderboardModal
           initialMode={hud.phase === 'title' ? difficulty : hud.difficulty}
           onClose={() => setShowLeaderboard(false)}
+        />
+      )}
+
+      {/* Ship Hangar Customizer Modal */}
+      {showCustomizer && (
+        <ShipCustomizerModal
+          value={shipCustom}
+          onChange={handleUpdateShipCustom}
+          onClose={() => setShowCustomizer(false)}
         />
       )}
     </div>

@@ -1,4 +1,5 @@
 import { sound } from '../engine/sound';
+import { getPaintOption, loadShipCustomization, ShipCustomization } from './customization';
 import { commitRunRecords, loadRecords } from './records';
 import {
   Asteroid,
@@ -6,6 +7,7 @@ import {
   BlackHole,
   BossEntity,
   CORRIDOR_HALF_H,
+  DamageKind,
   DifficultyMode,
   ERAS,
   getWorldScale,
@@ -256,7 +258,8 @@ function populateCourse(difficulty: DifficultyMode, loopNumber: number) {
 
 export function createWorld(
   phase: WorldState['phase'] = 'title',
-  difficulty: DifficultyMode = 'standard'
+  difficulty: DifficultyMode = 'standard',
+  shipCustom: ShipCustomization = loadShipCustomization()
 ): WorldState {
   const course = populateCourse(difficulty, 1);
   const recs = loadRecords();
@@ -265,6 +268,7 @@ export function createWorld(
     difficulty,
     loopNumber: 1,
     autoFire: true,
+    shipCustom,
     mods: createDefaultMods(),
     pickedUpgrades: [],
     draftKind: 'sleep',
@@ -284,6 +288,8 @@ export function createWorld(
       isBoosting: false,
       slingshotBoostTimer: 0,
       invulnTimer: 0,
+      damageTintTimer: 0,
+      damageTintColor: 'rgba(235, 132, 92, 0.35)',
       eraIndex: 0,
       sleepCooldown: 1.5,
       fireCooldown: 0.2,
@@ -297,6 +303,7 @@ export function createWorld(
     ...course,
     solarFlares: [],
     particles: [],
+    debris: [],
     shockwaves: [],
     floatingTexts: [],
     litSectors: [{ x: 0, radius: 1350 }],
@@ -355,6 +362,35 @@ function addParticles(
       maxLife: life,
       size: sizeMin + Math.random() * (sizeMax - sizeMin),
       color,
+    });
+  }
+}
+
+function spawnDebris(
+  w: WorldState,
+  x: number,
+  y: number,
+  count: number,
+  kind: 'rock' | 'crystal',
+  baseVx = 0,
+  baseVy = 0
+) {
+  for (let i = 0; i < count; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const sp = 55 + Math.random() * 145;
+    w.debris.push({
+      x,
+      y,
+      vx: baseVx * 0.35 + Math.cos(a) * sp,
+      vy: baseVy * 0.35 + Math.sin(a) * sp,
+      rot: Math.random() * Math.PI * 2,
+      rotSpeed: (Math.random() - 0.5) * 6,
+      size: kind === 'crystal' ? 4.5 + Math.random() * 4 : 4 + Math.random() * 6,
+      life: 0.65 + Math.random() * 0.35,
+      maxLife: 1.0,
+      fill: kind === 'crystal' ? 'rgba(242, 198, 118, 0.78)' : '#324461',
+      stroke: kind === 'crystal' ? 'rgba(255, 240, 200, 0.85)' : 'rgba(164, 194, 232, 0.45)',
+      kind,
     });
   }
 }
@@ -513,20 +549,21 @@ export function triggerBigSleep(w: WorldState): boolean {
   p.sleepCooldown = 4.2;
   p.trail = [];
 
-  w.cryoFlash = 1.0;
-  w.shake = 10;
+  w.cryoFlash = 0.7;
+  w.shake = 4.5;
   w.bannerText = `大睡 ${newEra.yearJump} 年醒来 · ${newEra.name}（主炮：${newEra.weaponName}）`;
   w.bannerTimer = 3.2;
 
   w.shockwaves.push({
     x: p.x,
     y: p.y,
-    radius: 12,
-    maxRadius: 240,
+    radius: 14,
+    maxRadius: 210,
     color: newEra.trailColor,
-    alpha: 0.9,
+    alpha: 0.58,
+    lineWidth: 2,
   });
-  addParticles(w, p.x, p.y, 28, newEra.trailColor, 80, 320, 2, 4.5, 0.7);
+  addParticles(w, p.x, p.y, 18, newEra.trailColor, 70, 240, 1.8, 3.6, 0.6);
 
   w.draftKind = 'sleep';
   w.draftTitle = `大睡 +${newEra.yearJump} 年技术跃迁`;
@@ -668,6 +705,7 @@ export function stepWorld(
   }
 
   p.invulnTimer = Math.max(0, p.invulnTimer - dt);
+  p.damageTintTimer = Math.max(0, p.damageTintTimer - dt);
   p.slingshotBoostTimer = Math.max(0, p.slingshotBoostTimer - dt);
   p.sleepCooldown = Math.max(0, p.sleepCooldown - dt);
   p.ghostAssistTimer = Math.max(0, p.ghostAssistTimer - dt);
@@ -762,14 +800,14 @@ export function stepWorld(
       p.vy += (dy / dist) * pull * 1.32;
 
       if (dist < bh.coreRadius + 8 && p.invulnTimer <= 0) {
-        damagePlayer(w, '吸入黑洞视界！');
+        damagePlayer(w, '吸入黑洞视界！', 'blackhole');
         p.vy = (p.y >= bh.y ? 1 : -1) * 320;
         p.vx = era.baseSpeed * 1.25;
       } else if (dist > bh.coreRadius + 10 && dist < bh.ringRadius + 38) {
         if (!bh.triggered) {
           bh.charge = Math.min(1, bh.charge + dt * 2.6);
-          if (Math.random() < 0.65) {
-            addParticles(w, p.x, p.y, 1, '#ffcf70', 20, 90, 1.5, 3, 0.35);
+          if (Math.random() < 0.45) {
+            addParticles(w, p.x, p.y, 1, '#e8c27a', 18, 70, 1.4, 2.4, 0.35);
           }
           if (bh.charge >= 0.46) {
             bh.triggered = true;
@@ -784,15 +822,16 @@ export function stepWorld(
             }
             const pts = Math.round((340 + p.eraIndex * 60) * scoreMult(w));
             w.score += pts;
-            w.shake = 9;
-            w.hitstop = 0.045;
+            w.shake = 4.2;
+            w.hitstop = 0.03;
             w.shockwaves.push({
               x: bh.x,
               y: bh.y,
-              radius: bh.ringRadius * 0.7,
-              maxRadius: Math.max(bh.gravityRadius * 1.35, w.mods.slingshotClearRadius),
-              color: '#ffcf70',
-              alpha: 0.92,
+              radius: bh.ringRadius * 0.75,
+              maxRadius: Math.max(bh.gravityRadius * 1.25, w.mods.slingshotClearRadius),
+              color: '#e8c27a',
+              alpha: 0.62,
+              lineWidth: 2,
             });
             if (w.mods.slingshotClearRadius > 0) {
               const r = w.mods.slingshotClearRadius;
@@ -800,12 +839,12 @@ export function stepWorld(
                 if (!a.destroyed && Math.hypot(a.x - p.x, a.y - p.y) < r) {
                   a.destroyed = true;
                   w.smashedCount += 1;
-                  addParticles(w, a.x, a.y, 10, '#ffd885', 60, 240, 2, 4, 0.45);
+                  spawnDebris(w, a.x, a.y, 4, 'rock', p.vx * 0.3, 0);
                 }
               }
               w.enemyOrbs = w.enemyOrbs.filter((o) => Math.hypot(o.x - p.x, o.y - p.y) > r);
             }
-            addParticles(w, p.x, p.y, 24, '#ffd885', 110, 340, 2, 4.5, 0.6);
+            addParticles(w, p.x, p.y, 16, '#f0cc82', 80, 240, 1.8, 3.6, 0.55);
             addFloatingText(
               w,
               p.x + 20,
@@ -832,15 +871,15 @@ export function stepWorld(
       const jump = wh.jumpPx + w.mods.wormholeBonusPx;
       const pts = Math.round(300 * scoreMult(w));
       w.score += pts;
-      w.shockwaves.push({ x: wh.x, y: wh.y, radius: 14, maxRadius: 240, color: '#c49bff', alpha: 0.9 });
+      w.shockwaves.push({ x: wh.x, y: wh.y, radius: 14, maxRadius: 210, color: '#b794f4', alpha: 0.62, lineWidth: 2, dashed: true });
       p.x = Math.min(TOTAL_DISTANCE_PX - 600, p.x + jump);
       p.invulnTimer = Math.max(p.invulnTimer, 1.5);
       p.slingshotBoostTimer = Math.max(p.slingshotBoostTimer, 1.3);
-      w.warpFlash = 0.72;
-      w.shake = 10;
+      w.warpFlash = 0.45;
+      w.shake = 4.5;
       w.cameraX = p.x - lvW * (isCompactPortrait ? 0.2 : 0.25);
-      w.shockwaves.push({ x: p.x, y: p.y, radius: 16, maxRadius: 260, color: '#72e4ff', alpha: 0.92 });
-      addParticles(w, p.x, p.y, 30, '#c49bff', 90, 360, 2, 4.5, 0.65);
+      w.shockwaves.push({ x: p.x, y: p.y, radius: 16, maxRadius: 220, color: '#8ad4ff', alpha: 0.65, lineWidth: 2 });
+      addParticles(w, p.x, p.y, 18, '#c49bff', 70, 260, 1.8, 3.6, 0.55);
       addFloatingText(w, p.x + 20, p.y - 34, `虫洞空间跃迁! +${pts}`, '#d2b2ff', '瞬间跨越亚空间', 1.15);
       sound.playWormhole();
     }
@@ -860,16 +899,17 @@ export function stepWorld(
   p.trail.push({ x: p.x - Math.cos(p.angle) * 16, y: p.y - Math.sin(p.angle) * 16 });
   if (p.trail.length > (p.eraIndex >= 3 ? 34 : 22)) p.trail.shift();
 
-  if (Math.random() < (p.isBoosting || p.slingshotBoostTimer > 0 ? 0.95 : 0.45)) {
+  const paint = getPaintOption(w.shipCustom.paint);
+  if (Math.random() < (p.isBoosting || p.slingshotBoostTimer > 0 ? 0.65 : 0.3)) {
     w.particles.push({
       x: p.x - Math.cos(p.angle) * 18,
       y: p.y - Math.sin(p.angle) * 18 + (Math.random() - 0.5) * 6,
-      vx: -p.vx * 0.35 + (Math.random() - 0.5) * 40,
-      vy: -p.vy * 0.25 + (Math.random() - 0.5) * 40,
-      life: 0.28,
-      maxLife: 0.28,
-      size: p.isBoosting || p.slingshotBoostTimer > 0 ? 3.2 : 2.1,
-      color: p.slingshotBoostTimer > 0 ? '#ffd885' : era.trailColor,
+      vx: -p.vx * 0.32 + (Math.random() - 0.5) * 32,
+      vy: -p.vy * 0.22 + (Math.random() - 0.5) * 32,
+      life: 0.32,
+      maxLife: 0.32,
+      size: p.isBoosting || p.slingshotBoostTimer > 0 ? 2.6 : 1.8,
+      color: p.slingshotBoostTimer > 0 ? '#e8c27a' : paint.exhaustColor,
     });
   }
 
@@ -900,7 +940,7 @@ export function stepWorld(
       fl.activeTimer -= dt;
       // Gen 5 must STILL dodge or shield solar flares!
       if (Math.abs(p.y - fl.y) < fl.height * 0.52 && p.invulnTimer <= 0) {
-        damagePlayer(w, '太阳耀斑灼伤！');
+        damagePlayer(w, '太阳耀斑灼伤！', 'flare');
       }
     } else {
       w.solarFlares.splice(i, 1);
@@ -942,9 +982,9 @@ export function stepWorld(
       const yearsApart = Math.max(20, Math.round(w.worldYear - g.launchedYear));
       const pts = Math.round((560 + w.beaconsLit * 85) * scoreMult(w));
       w.score += pts;
-      w.hitstop = 0.085;
-      w.warpFlash = 0.85;
-      w.shake = 14;
+      w.hitstop = 0.045;
+      w.warpFlash = 0.42;
+      w.shake = 5.5;
       p.slingshotBoostTimer = Math.max(p.slingshotBoostTimer, 1.4);
       p.ghostAssistTimer = 14.0;
       if (w.mods.overtakeNovaLevel > 0) {
@@ -959,15 +999,15 @@ export function stepWorld(
             vy: k * 70,
             damage: (3 + w.mods.overtakeNovaLevel * 1.4) * w.mods.damageMult,
             pierce: 3,
-            radius: 7,
-            color: '#ffffff',
+            radius: 6.5,
+            color: '#c8f2ff',
             life: 1.5,
             homing: true,
           });
         }
       }
-      w.shockwaves.push({ x: p.x, y: p.y, radius: 14, maxRadius: 340, color: '#72e4ff', alpha: 0.95 });
-      addParticles(w, p.x, p.y, 34, '#aaf6ff', 120, 440, 2, 5, 0.72);
+      w.shockwaves.push({ x: p.x, y: p.y, radius: 14, maxRadius: 290, color: '#72e4ff', alpha: 0.68, lineWidth: 2 });
+      addParticles(w, p.x, p.y, 20, '#9be8ff', 90, 320, 1.8, 3.8, 0.62);
       addFloatingText(
         w,
         p.x + 30,
@@ -1053,7 +1093,7 @@ export function stepWorld(
     }
 
     if (Math.hypot(activeBoss.x - p.x, activeBoss.y - p.y) < activeBoss.radius + 18 && p.invulnTimer <= 0) {
-      damagePlayer(w, `撞上${activeBoss.name}！`);
+      damagePlayer(w, `撞上${activeBoss.name}！`, 'boss');
     }
   }
 
@@ -1070,7 +1110,7 @@ export function stepWorld(
     if (Math.hypot(orb.x - p.x, orb.y - p.y) < orb.radius + 13) {
       w.enemyOrbs.splice(i, 1);
       if (p.invulnTimer <= 0) {
-        damagePlayer(w, '首领引力弹命中！');
+        damagePlayer(w, '首领引力弹命中！', 'orb');
       }
     }
   }
@@ -1125,7 +1165,8 @@ export function stepWorld(
             sh.alive = false;
             bumpCombo(w, 2);
             w.score += Math.round(90 * scoreMult(w));
-            addParticles(w, sx, sy, 14, '#72e4ff', 60, 220, 2, 4, 0.45);
+            spawnDebris(w, sx, sy, 5, 'crystal', activeBoss.x > p.x ? 40 : -40, 0);
+            addParticles(w, sx, sy, 8, '#f0cc82', 50, 170, 1.6, 3.2, 0.42);
             sound.playAsteroidSmash();
           }
           break;
@@ -1196,7 +1237,8 @@ export function stepWorld(
           w.smashedCount += 1;
           bumpCombo(w, 1);
           w.score += Math.round(70 * scoreMult(w));
-          addParticles(w, a.x, a.y, 14, '#a6c8f5', 60, 240, 1.8, 4, 0.45);
+          spawnDebris(w, a.x, a.y, 5, 'rock', a.vx, a.vy);
+          addParticles(w, a.x, a.y, 7, '#9ab5d8', 45, 160, 1.5, 3, 0.4);
           sound.playAsteroidSmash();
         }
         if (proj.pierce <= 0) break;
@@ -1292,14 +1334,25 @@ export function stepWorld(
         if (w.mods.ramRefundEnergy > 0) {
           p.boostEnergy = Math.min(100, p.boostEnergy + w.mods.ramRefundEnergy);
         }
-        w.shake = Math.max(w.shake, 5.5);
-        addParticles(w, a.x, a.y, 16, era.trailColor, 80, 320, 2, 4.5, 0.5);
+        w.shake = Math.max(w.shake, 3.2);
+        // Distinct aerodynamic rock-cleave: rock chunks split tangentially + clean cyan shock arc!
+        spawnDebris(w, a.x, a.y, 6, 'rock', p.vx * 0.5, (a.y >= p.y ? 1 : -1) * 140);
+        w.shockwaves.push({
+          x: a.x,
+          y: a.y,
+          radius: a.radius * 0.6,
+          maxRadius: a.radius * 2.5,
+          color: '#7fdcf5',
+          alpha: 0.52,
+          lineWidth: 1.8,
+        });
+        addParticles(w, a.x, a.y, 8, '#a6e7fa', 60, 200, 1.5, 3, 0.4);
         addFloatingText(w, a.x, a.y - 18, `曲率碎岩 +${pts}`, '#9ef2ff', undefined, 0.9);
         sound.playAsteroidSmash();
       } else if (p.invulnTimer <= 0) {
         a.destroyed = true;
-        damagePlayer(w, '陨石撞击！');
-        addParticles(w, a.x, a.y, 18, '#ff9a76', 70, 260, 2, 4.5, 0.55);
+        spawnDebris(w, a.x, a.y, 6, 'rock', -60, (a.y >= p.y ? 1 : -1) * 90);
+        damagePlayer(w, '陨石撞击！', 'asteroid');
       }
     }
   }
@@ -1334,24 +1387,88 @@ export function stepWorld(
   }
 }
 
-function damagePlayer(w: WorldState, reason: string) {
+function damagePlayer(w: WorldState, reason: string, kind: DamageKind = 'asteroid') {
   const p = w.player;
   if (p.shield >= 1) {
     p.shield = 0;
     p.invulnTimer = 1.25;
-    w.shake = 10;
-    w.shockwaves.push({ x: p.x, y: p.y, radius: 14, maxRadius: 140, color: '#6ce5b1', alpha: 0.9 });
-    addFloatingText(w, p.x, p.y - 30, '曲率护盾抵挡！', '#6ce5b1', '连击保留', 1.05);
+    w.shake = 3.5;
+    // Distinct translucent emerald force-field ripple on shield absorption
+    w.shockwaves.push({
+      x: p.x,
+      y: p.y,
+      radius: 22,
+      maxRadius: 115,
+      color: '#6ce5b1',
+      alpha: 0.72,
+      lineWidth: 2.2,
+      dashed: true,
+    });
+    addParticles(w, p.x, p.y, 10, '#6ce5b1', 45, 150, 1.5, 2.8, 0.45);
+    addFloatingText(w, p.x, p.y - 30, '曲率护盾抵挡！', '#6ce5b1', '连击保留', 1.02);
     sound.playAsteroidSmash();
     return;
   }
 
   p.hp -= 1;
-  p.invulnTimer = 1.4;
-  w.comboCount = 0; // Hull hit breaks combo streak!
-  w.shake = 15;
-  w.hitstop = 0.055;
-  addFloatingText(w, p.x, p.y - 30, reason, '#ff7d7d', p.hp > 0 ? '船体受损 -1 · 连击中断' : '飞船解体', 1.08);
+  p.invulnTimer = 1.45;
+  p.damageTintTimer = 0.55;
+  w.comboCount = 0;
+  w.hitstop = 0.032;
+
+  // Physically distinct, low-glare impact feedback per hazard type!
+  if (kind === 'asteroid') {
+    p.damageTintColor = 'rgba(232, 146, 98, 0.45)';
+    w.shake = 5.5;
+    p.vx *= 0.82; // subtle elastic kinetic recoil
+    addParticles(w, p.x + 8, p.y, 10, '#e8a472', 45, 165, 1.6, 3.2, 0.48);
+  } else if (kind === 'blackhole') {
+    p.damageTintColor = 'rgba(176, 128, 245, 0.45)';
+    w.shake = 4.8;
+    w.shockwaves.push({
+      x: p.x,
+      y: p.y,
+      radius: 16,
+      maxRadius: 135,
+      color: '#b794f4',
+      alpha: 0.65,
+      lineWidth: 2,
+      dashed: true,
+    });
+    addParticles(w, p.x, p.y, 12, '#c8a6ff', 35, 140, 1.6, 3, 0.55);
+  } else if (kind === 'flare') {
+    p.damageTintColor = 'rgba(245, 164, 82, 0.5)';
+    w.shake = 4.0;
+    // Rising warm thermal embers
+    for (let i = 0; i < 12; i++) {
+      w.particles.push({
+        x: p.x + (Math.random() - 0.5) * 28,
+        y: p.y + (Math.random() - 0.5) * 16,
+        vx: (Math.random() - 0.5) * 45,
+        vy: -55 - Math.random() * 90,
+        life: 0.62,
+        maxLife: 0.62,
+        size: 1.8 + Math.random() * 2.2,
+        color: i % 2 === 0 ? '#f5b262' : '#f28b50',
+      });
+    }
+  } else {
+    // Boss orb or direct boss plasma hit
+    p.damageTintColor = 'rgba(235, 114, 172, 0.48)';
+    w.shake = 5.0;
+    w.shockwaves.push({
+      x: p.x,
+      y: p.y,
+      radius: 12,
+      maxRadius: 96,
+      color: '#eb7ab5',
+      alpha: 0.62,
+      lineWidth: 2,
+    });
+    addParticles(w, p.x, p.y, 12, '#f29bc8', 55, 190, 1.5, 3, 0.45);
+  }
+
+  addFloatingText(w, p.x, p.y - 30, reason, '#f09494', p.hp > 0 ? '船体受损 -1 · 连击中断' : '飞船解体', 1.05);
   sound.playAsteroidHit();
 
   if (p.hp <= 0) {
@@ -1359,7 +1476,8 @@ function damagePlayer(w: WorldState, reason: string) {
     w.solarFlares = [];
     w.bannerText = null;
     finalizeRun(w, false);
-    addParticles(w, p.x, p.y, 48, '#ffaa6b', 60, 360, 2, 5.5, 0.9);
+    spawnDebris(w, p.x, p.y, 10, 'rock', p.vx * 0.25, 0);
+    addParticles(w, p.x, p.y, 26, '#e8a87c', 50, 240, 2, 4.2, 0.85);
   }
 }
 
@@ -1370,6 +1488,14 @@ function updateParticlesAndFX(w: WorldState, dt: number) {
     pt.y += pt.vy * dt;
     pt.life -= dt;
     if (pt.life <= 0) w.particles.splice(i, 1);
+  }
+  for (let i = w.debris.length - 1; i >= 0; i--) {
+    const db = w.debris[i];
+    db.x += db.vx * dt;
+    db.y += db.vy * dt;
+    db.rot += db.rotSpeed * dt;
+    db.life -= dt;
+    if (db.life <= 0) w.debris.splice(i, 1);
   }
   for (let i = w.shockwaves.length - 1; i >= 0; i--) {
     const sw = w.shockwaves[i];

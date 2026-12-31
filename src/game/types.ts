@@ -1,6 +1,9 @@
+import { ShipCustomization } from './customization';
+
 export type GamePhase = 'title' | 'playing' | 'paused' | 'draft' | 'arrived' | 'destroyed';
 export type DifficultyMode = 'standard' | 'hardcore' | 'endless';
 export type DraftKind = 'sleep' | 'boss';
+export type DamageKind = 'asteroid' | 'blackhole' | 'flare' | 'orb' | 'boss';
 
 export interface EraSpec {
   level: number;
@@ -222,6 +225,8 @@ export interface PlayerShip {
   isBoosting: boolean;
   slingshotBoostTimer: number;
   invulnTimer: number;
+  damageTintTimer: number;
+  damageTintColor: string;
   eraIndex: number;
   sleepCooldown: number;
   fireCooldown: number;
@@ -381,6 +386,21 @@ export interface Particle {
   color: string;
 }
 
+export interface DebrisChunk {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  rot: number;
+  rotSpeed: number;
+  size: number;
+  life: number;
+  maxLife: number;
+  fill: string;
+  stroke: string;
+  kind: 'rock' | 'crystal';
+}
+
 export interface Shockwave {
   x: number;
   y: number;
@@ -388,6 +408,8 @@ export interface Shockwave {
   maxRadius: number;
   color: string;
   alpha: number;
+  lineWidth?: number;
+  dashed?: boolean;
 }
 
 export interface FloatingText {
@@ -457,6 +479,7 @@ export interface WorldState {
   difficulty: DifficultyMode;
   loopNumber: number;
   autoFire: boolean;
+  shipCustom: ShipCustomization;
   mods: BuildMods;
   pickedUpgrades: { id: string; name: string; color: string; stacks: number }[];
   draftKind: DraftKind;
@@ -476,6 +499,7 @@ export interface WorldState {
   beacons: Beacon[];
   stardust: Stardust[];
   particles: Particle[];
+  debris: DebrisChunk[];
   shockwaves: Shockwave[];
   floatingTexts: FloatingText[];
   litSectors: { x: number; radius: number }[];
