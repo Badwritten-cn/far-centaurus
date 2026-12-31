@@ -117,10 +117,10 @@ export function ShipCustomizerModal({ value, onChange, onClose }: ShipCustomizer
       }
       ctx.restore();
 
-      // Draw custom ship enlarged 1.6x for crisp hangar inspection
+      // Draw custom ship enlarged 2.15x for crisp aerospace detail inspection
       ctx.save();
       ctx.translate(cx, cy);
-      ctx.scale(1.65, 1.65);
+      ctx.scale(2.15, 2.15);
       drawCustomShip(ctx, cur, boost ? 3 : 1, t, boost, false, 1);
       ctx.restore();
 
@@ -196,7 +196,7 @@ export function ShipCustomizerModal({ value, onChange, onClose }: ShipCustomizer
                   <span
                     className="paint-swatch"
                     style={{
-                      background: `linear-gradient(135deg, ${p.hullColor} 0%, ${p.exhaustColor} 100%)`,
+                      background: `linear-gradient(135deg, ${p.hullHighlight} 0%, ${p.hullMain} 55%, ${p.exhaustColor} 100%)`,
                     }}
                   />
                   <span>{p.name}</span>
