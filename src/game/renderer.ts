@@ -1,4 +1,4 @@
-import { CORRIDOR_HALF_H, ERAS, TOTAL_DISTANCE_PX, WorldState, ZONES } from './types';
+import { CORRIDOR_HALF_H, ERAS, getWorldScale, TOTAL_DISTANCE_PX, WorldState, ZONES } from './types';
 
 interface BgStar {
   x: number;
@@ -177,13 +177,17 @@ export function renderWorld(
   }
   ctx.globalAlpha = 1;
 
-  // Camera & screen shake
+  // Camera & screen shake with smart portrait zoom-out scale
+  const scale = getWorldScale(vw, vh);
+  const lvW = vw / scale;
   const shakeX = w.shake > 0 ? (Math.random() - 0.5) * w.shake : 0;
   const shakeY = w.shake > 0 ? (Math.random() - 0.5) * w.shake : 0;
-  ctx.translate(-w.cameraX + shakeX, vh * 0.5 - w.cameraY + shakeY);
+  ctx.translate(shakeX, vh * 0.5 + shakeY);
+  ctx.scale(scale, scale);
+  ctx.translate(-w.cameraX, -w.cameraY);
 
-  const viewLeft = w.cameraX - 240;
-  const viewRight = w.cameraX + vw + 260;
+  const viewLeft = w.cameraX - 260;
+  const viewRight = w.cameraX + lvW + 280;
 
   // Background NPC future silver FTL ships streaking past in Zone 3
   for (const n of w.npcTraffic) {
@@ -226,7 +230,7 @@ export function renderWorld(
       ctx.setLineDash([]);
       ctx.fillStyle = '#ffb07c';
       ctx.font = '700 12px "PingFang SC", Inter, sans-serif';
-      ctx.fillText('⚠ 太阳耀斑预警', w.cameraX + vw - 140, fl.y - fl.height * 0.5 - 6);
+      ctx.fillText('⚠ 太阳耀斑预警', w.cameraX + lvW - 140, fl.y - fl.height * 0.5 - 6);
     } else if (fl.activeTimer > 0) {
       const grad = ctx.createLinearGradient(0, fl.y - fl.height * 0.65, 0, fl.y + fl.height * 0.65);
       grad.addColorStop(0, 'rgba(255, 120, 60, 0)');

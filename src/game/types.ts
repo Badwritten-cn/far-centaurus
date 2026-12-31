@@ -162,6 +162,12 @@ export const TOTAL_DISTANCE_PX = 34000;
 export const TOTAL_LIGHT_YEARS = 4.37;
 export const CORRIDOR_HALF_H = 380;
 
+export function getWorldScale(vw: number, vh: number): number {
+  const byWidth = vw < 900 ? Math.max(0.54, vw / 720) : 1;
+  const byHeight = vh < 640 ? Math.max(0.58, vh / 700) : 1;
+  return Math.min(1, byWidth, byHeight);
+}
+
 export interface BuildMods {
   fireRateMult: number;
   damageMult: number;

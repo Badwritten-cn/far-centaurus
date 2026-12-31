@@ -8,6 +8,7 @@ import {
   CORRIDOR_HALF_H,
   DifficultyMode,
   ERAS,
+  getWorldScale,
   HudSnapshot,
   Stardust,
   TOTAL_DISTANCE_PX,
@@ -26,10 +27,13 @@ export interface InputState {
   left: boolean;
   right: boolean;
   boost: boolean;
+  touchBoost: boolean;
   pointerActive: boolean;
   pointerScreenX: number;
   pointerScreenY: number;
-  pointerDown: boolean;
+  mouseBoostDown: boolean;
+  touchDragPendingY: number;
+  touchDragPendingX: number;
 }
 
 function getZoneIndex(progress: number): number {
@@ -623,10 +627,15 @@ export function stepWorld(
     if (w.comboTimer <= 0) w.comboCount = 0;
   }
 
+  const scale = getWorldScale(viewportW, viewportH);
+  const lvW = viewportW / scale;
+  const lvH = viewportH / scale;
+  const isCompactPortrait = viewportW < 640;
+
   if (w.phase === 'title') {
     w.player.y = Math.sin(w.time * 1.6) * 26;
     w.player.angle = Math.cos(w.time * 1.6) * 0.06;
-    w.cameraX = w.player.x - viewportW * 0.25;
+    w.cameraX = w.player.x - lvW * (isCompactPortrait ? 0.2 : 0.25);
     w.cameraY = 0;
     return;
   }
@@ -635,7 +644,7 @@ export function stepWorld(
     w.player.x += 110 * dt;
     w.player.y *= 1 - dt * 2.5;
     w.player.angle *= 1 - dt * 3;
-    w.cameraX += (TOTAL_DISTANCE_PX - viewportW * 0.42 - w.cameraX) * Math.min(1, dt * 2.5);
+    w.cameraX += (TOTAL_DISTANCE_PX - lvW * 0.42 - w.cameraX) * Math.min(1, dt * 2.5);
     w.cameraY += (0 - w.cameraY) * Math.min(1, dt * 3);
     updateParticlesAndFX(w, dt);
     return;
@@ -674,7 +683,7 @@ export function stepWorld(
   for (const b of w.bosses) {
     if (!b.defeated && !b.active && p.x >= b.triggerX - 280) {
       b.active = true;
-      b.x = p.x + Math.min(480, viewportW * 0.54);
+      b.x = p.x + Math.min(480, lvW * 0.54);
       w.solarFlares = []; // clear stray flares on boss entrance
       w.bannerText = `首领来袭：${b.name} · ${b.subtitle}`;
       w.bannerTimer = 3.6;
@@ -687,11 +696,11 @@ export function stepWorld(
     }
   }
 
-  // Steering & Boost (Life depleted halves passive boost regen!)
+  // Steering & Boost (Separate mouse boost vs dedicated mobile touchBoost button!)
   const keyMoveY = (input.down ? 1 : 0) - (input.up ? 1 : 0);
   const keyMoveX = (input.right ? 1 : 0) - (input.left ? 1 : 0);
 
-  const wantsBoost = (input.boost || input.pointerDown) && p.boostEnergy > 4;
+  const wantsBoost = (input.boost || input.mouseBoostDown || input.touchBoost) && p.boostEnergy > 4;
   p.isBoosting = wantsBoost;
   if (p.isBoosting) {
     p.boostEnergy = Math.max(0, p.boostEnergy - dt * 36 * w.mods.boostDrainMult);
@@ -702,23 +711,35 @@ export function stepWorld(
 
   const slingshotMult = p.slingshotBoostTimer > 0 ? 1.65 : 1.0;
   const bossSpeedCap = activeBoss ? Math.min(330, era.baseSpeed) : era.baseSpeed;
+  const touchXImpulse = Math.max(-140, Math.min(140, input.touchDragPendingX * 9));
   const targetSpeedX =
-    (bossSpeedCap + (p.isBoosting ? era.boostBonus * (activeBoss ? 0.42 : 1) : 0) + keyMoveX * 135) *
+    (bossSpeedCap +
+      (p.isBoosting ? era.boostBonus * (activeBoss ? 0.42 : 1) : 0) +
+      keyMoveX * 135 +
+      touchXImpulse) *
     slingshotMult;
 
   p.vx += (targetSpeedX - p.vx) * Math.min(1, dt * 5.5);
 
-  if (keyMoveY !== 0) {
+  if (Math.abs(input.touchDragPendingY) > 0.01) {
+    // Relative finger drag on mobile: move ship smoothly with zero thumb occlusion!
+    const worldDeltaY = (input.touchDragPendingY / scale) * 1.25;
+    p.y += worldDeltaY;
+    p.vy = Math.max(-460, Math.min(460, worldDeltaY / Math.max(dt, 0.016)));
+    input.touchDragPendingY = 0;
+    input.touchDragPendingX = 0;
+  } else if (keyMoveY !== 0) {
     const targetVy = keyMoveY * (350 + p.eraIndex * 34);
     p.vy += (targetVy - p.vy) * Math.min(1, dt * 9.5);
   } else if (input.pointerActive) {
-    const pointerWorldY = input.pointerScreenY - viewportH * 0.5 + w.cameraY;
+    const pointerWorldY = (input.pointerScreenY - viewportH * 0.5) / scale + w.cameraY;
     const diffY = pointerWorldY - p.y;
     const targetVy = Math.max(-440, Math.min(440, diffY * 5.0));
     p.vy += (targetVy - p.vy) * Math.min(1, dt * 10);
   } else {
-    p.vy *= Math.max(0, 1 - dt * 5.5);
+    p.vy *= Math.max(0, 1 - dt * 6.0);
   }
+  input.touchDragPendingX *= 0.5;
 
   if (w.autoFire) {
     p.fireCooldown -= dt;
@@ -817,7 +838,7 @@ export function stepWorld(
       p.slingshotBoostTimer = Math.max(p.slingshotBoostTimer, 1.3);
       w.warpFlash = 0.72;
       w.shake = 10;
-      w.cameraX = p.x - viewportW * 0.25;
+      w.cameraX = p.x - lvW * (isCompactPortrait ? 0.2 : 0.25);
       w.shockwaves.push({ x: p.x, y: p.y, radius: 16, maxRadius: 260, color: '#72e4ff', alpha: 0.92 });
       addParticles(w, p.x, p.y, 30, '#c49bff', 90, 360, 2, 4.5, 0.65);
       addFloatingText(w, p.x + 20, p.y - 34, `虫洞空间跃迁! +${pts}`, '#d2b2ff', '瞬间跨越亚空间', 1.15);
@@ -904,7 +925,7 @@ export function stepWorld(
   for (let i = w.npcTraffic.length - 1; i >= 0; i--) {
     const n = w.npcTraffic[i];
     n.x += n.speed * dt;
-    if (n.x > w.cameraX + viewportW + 400) w.npcTraffic.splice(i, 1);
+    if (n.x > w.cameraX + lvW + 400) w.npcTraffic.splice(i, 1);
   }
 
   // Pioneer Ghosts & Silver Flash Overtake
@@ -984,7 +1005,7 @@ export function stepWorld(
       sound.playBigSleep();
     }
 
-    const desiredBossX = p.x + Math.min(460, viewportW * 0.44);
+    const desiredBossX = p.x + Math.min(460, lvW * 0.48);
     activeBoss.x += (desiredBossX - activeBoss.x) * Math.min(1, dt * 6);
     activeBoss.y = Math.sin(activeBoss.phaseAngle * 0.85) * (activeBoss.enraged ? 225 : 185);
 
@@ -1252,7 +1273,7 @@ export function stepWorld(
   const canSmashRock = era.alwaysSmashAsteroids || p.slingshotBoostTimer > 0 || (era.canSmashOnBoost && p.isBoosting);
   for (const a of w.asteroids) {
     if (a.destroyed) continue;
-    if (Math.abs(a.x - p.x) > viewportW * 1.45) continue;
+    if (Math.abs(a.x - p.x) > lvW * 1.45) continue;
 
     a.hitFlash = Math.max(0, a.hitFlash - dt * 6);
     a.x += a.vx * dt;
@@ -1283,8 +1304,8 @@ export function stepWorld(
     }
   }
 
-  const targetCamX = p.x - viewportW * 0.25;
-  const targetCamY = p.y * 0.36;
+  const targetCamX = p.x - lvW * (isCompactPortrait ? 0.2 : 0.25);
+  const targetCamY = p.y * (lvH < 900 ? 0.36 : 0.22);
   w.cameraX += (targetCamX - w.cameraX) * Math.min(1, dt * 8);
   w.cameraY += (targetCamY - w.cameraY) * Math.min(1, dt * 6);
 

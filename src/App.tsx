@@ -54,11 +54,16 @@ export default function App() {
     left: false,
     right: false,
     boost: false,
+    touchBoost: false,
     pointerActive: false,
     pointerScreenX: 0,
     pointerScreenY: 0,
-    pointerDown: false,
+    mouseBoostDown: false,
+    touchDragPendingY: 0,
+    touchDragPendingX: 0,
   });
+  const activeTouchRef = useRef<{ id: number; lastX: number; lastY: number } | null>(null);
+  const [touchBoostPressed, setTouchBoostPressed] = useState(false);
 
   const [hud, setHud] = useState<HudSnapshot>(() => getHudSnapshot(worldRef.current));
   const [soundOn, setSoundOn] = useState(true);
@@ -249,23 +254,56 @@ export default function App() {
         className="game-canvas"
         onPointerMove={(e) => {
           const rect = e.currentTarget.getBoundingClientRect();
-          inputRef.current.pointerActive = true;
-          inputRef.current.pointerScreenX = e.clientX - rect.left;
-          inputRef.current.pointerScreenY = e.clientY - rect.top;
+          if (e.pointerType === 'touch') {
+            if (activeTouchRef.current && activeTouchRef.current.id === e.pointerId) {
+              const dx = e.clientX - activeTouchRef.current.lastX;
+              const dy = e.clientY - activeTouchRef.current.lastY;
+              inputRef.current.touchDragPendingX += dx;
+              inputRef.current.touchDragPendingY += dy;
+              activeTouchRef.current.lastX = e.clientX;
+              activeTouchRef.current.lastY = e.clientY;
+            }
+          } else {
+            inputRef.current.pointerActive = true;
+            inputRef.current.pointerScreenX = e.clientX - rect.left;
+            inputRef.current.pointerScreenY = e.clientY - rect.top;
+          }
         }}
         onPointerDown={(e) => {
           sound.unlock();
           const rect = e.currentTarget.getBoundingClientRect();
-          inputRef.current.pointerActive = true;
-          inputRef.current.pointerDown = true;
-          inputRef.current.pointerScreenX = e.clientX - rect.left;
-          inputRef.current.pointerScreenY = e.clientY - rect.top;
+          if (e.pointerType === 'touch') {
+            // Track primary steering finger independently from right-hand buttons (multi-touch!)
+            if (!activeTouchRef.current) {
+              activeTouchRef.current = { id: e.pointerId, lastX: e.clientX, lastY: e.clientY };
+              inputRef.current.pointerActive = false;
+            }
+          } else {
+            inputRef.current.pointerActive = true;
+            inputRef.current.mouseBoostDown = true;
+            inputRef.current.pointerScreenX = e.clientX - rect.left;
+            inputRef.current.pointerScreenY = e.clientY - rect.top;
+          }
         }}
-        onPointerUp={() => {
-          inputRef.current.pointerDown = false;
+        onPointerUp={(e) => {
+          if (e.pointerType === 'touch') {
+            if (activeTouchRef.current && activeTouchRef.current.id === e.pointerId) {
+              activeTouchRef.current = null;
+            }
+          } else {
+            inputRef.current.mouseBoostDown = false;
+          }
         }}
-        onPointerLeave={() => {
-          inputRef.current.pointerDown = false;
+        onPointerCancel={(e) => {
+          if (activeTouchRef.current && activeTouchRef.current.id === e.pointerId) {
+            activeTouchRef.current = null;
+          }
+          inputRef.current.mouseBoostDown = false;
+        }}
+        onPointerLeave={(e) => {
+          if (e.pointerType !== 'touch') {
+            inputRef.current.mouseBoostDown = false;
+          }
         }}
       />
 
@@ -399,6 +437,34 @@ export default function App() {
       {/* Bottom Controls Dock */}
       {inRun && (
         <div className="hud-bottom">
+          <button
+            type="button"
+            className={`mobile-boost-btn ${touchBoostPressed ? 'active' : ''}`}
+            disabled={hud.phase !== 'playing'}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              sound.unlock();
+              inputRef.current.touchBoost = true;
+              setTouchBoostPressed(true);
+            }}
+            onPointerUp={(e) => {
+              e.stopPropagation();
+              inputRef.current.touchBoost = false;
+              setTouchBoostPressed(false);
+            }}
+            onPointerCancel={() => {
+              inputRef.current.touchBoost = false;
+              setTouchBoostPressed(false);
+            }}
+            onPointerLeave={() => {
+              inputRef.current.touchBoost = false;
+              setTouchBoostPressed(false);
+            }}
+          >
+            <Zap size={16} />
+            <span>冲刺</span>
+          </button>
+
           <div className="bottom-left-stack">
             {hud.pickedUpgrades.length > 0 && (
               <div className="upgrade-tray desktop-only">
@@ -488,16 +554,31 @@ export default function App() {
 
             <div className="controls-grid">
               <div className="control-box">
-                <div className="control-key">WASD / 拖动屏幕</div>
-                <div className="control-desc">灵活走位躲耀斑与首领弹幕，擦黑洞金环弹弓加速，钻虫洞跃迁</div>
+                <div className="control-key">
+                  <span className="desktop-only">WASD / 鼠标移动</span>
+                  <span className="mobile-only">单指任意处滑屏走位</span>
+                </div>
+                <div className="control-desc">
+                  <span className="desktop-only">灵活走位躲耀斑与首领弹幕，擦黑洞金环弹弓加速，钻虫洞跃迁</span>
+                  <span className="mobile-only">相对拖动不挡飞船，擦黑洞金环加速，钻虫洞跃迁</span>
+                </div>
               </div>
               <div className="control-box">
-                <div className="control-key">长按 / Shift · 自动火控</div>
-                <div className="control-desc">主炮自动轰碎陨石与晶盾；低代舰点亮航标永久叠加先驱总分倍率</div>
+                <div className="control-key">
+                  <span className="desktop-only">长按左键 / Shift · 自动火控</span>
+                  <span className="mobile-only">按住左下「冲刺」· 自动开火</span>
+                </div>
+                <div className="control-desc">
+                  <span className="desktop-only">主炮自动轰碎陨石与晶盾；低代舰点亮航标永久叠加先驱总分倍率</span>
+                  <span className="mobile-only">主炮全程自动射击，2 代舰起按住冲刺可直接撞碎陨石</span>
+                </div>
               </div>
               <div className="control-box">
-                <div className="control-key cyan">SPACE · 大睡三选一构筑</div>
-                <div className="control-desc">留下一艘旧船残影，升级主炮与芯片，银光超车过去的自己</div>
+                <div className="control-key cyan">
+                  <span className="desktop-only">SPACE · 大睡三选一构筑</span>
+                  <span className="mobile-only">点右下「大睡」跨代升级</span>
+                </div>
+                <div className="control-desc">留下一艘旧船残影，升级主炮与三选一芯片，银光超车过去的自己</div>
               </div>
             </div>
 

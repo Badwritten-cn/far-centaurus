@@ -65,7 +65,7 @@ body,
   justify-content: space-between;
   align-items: center;
   gap: 14px;
-  padding: 12px clamp(12px, 2.2vw, 26px);
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 12px max(12px, env(safe-area-inset-left));
   background: linear-gradient(180deg, rgba(4, 8, 18, 0.88) 0%, rgba(4, 8, 18, 0) 100%);
   pointer-events: none;
 }
@@ -309,9 +309,36 @@ body,
   align-items: flex-end;
   justify-content: space-between;
   gap: 14px;
-  padding: 14px clamp(12px, 2.2vw, 26px);
+  padding: 14px max(12px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
   background: linear-gradient(0deg, rgba(4, 8, 18, 0.86) 0%, rgba(4, 8, 18, 0) 100%);
   pointer-events: none;
+}
+
+.mobile-boost-btn {
+  display: none;
+  pointer-events: auto;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 14px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 227, 143, 0.65);
+  background: linear-gradient(135deg, rgba(72, 46, 14, 0.9) 0%, rgba(44, 26, 8, 0.92) 100%);
+  color: #ffe38f;
+  font-family: var(--font-sans);
+  font-size: 0.84375rem;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.mobile-boost-btn.active {
+  background: linear-gradient(135deg, rgba(245, 165, 89, 0.48) 0%, rgba(255, 227, 143, 0.35) 100%);
+  border-color: #fff2c4;
+  box-shadow: 0 0 22px rgba(255, 227, 143, 0.5);
+  transform: scale(0.97);
 }
 
 .bottom-left-stack {
@@ -758,13 +785,18 @@ body,
   }
 
   .hud-bottom {
-    padding: 12px;
-    gap: 10px;
+    padding: 10px max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+    gap: 8px;
     align-items: center;
+  }
+
+  .mobile-boost-btn {
+    display: inline-flex;
   }
 
   .bottom-left-stack {
     flex: 1;
+    min-width: 80px;
   }
 
   .boost-meter {
@@ -772,14 +804,40 @@ body,
   }
 
   .boost-label-row {
-    font-size: 0.75rem;
-    gap: 6px;
+    font-size: 0.72rem;
+    gap: 4px;
   }
 
   .sleep-trigger {
-    padding: 10px 14px;
+    padding: 10px 12px;
+    font-size: 0.8125rem;
+    gap: 5px;
+  }
+
+  .overlay-card {
+    padding: 18px 15px 16px;
+  }
+
+  .title-h1 {
+    font-size: 1.55rem;
+    margin-bottom: 8px;
+  }
+
+  .title-sub {
     font-size: 0.84375rem;
-    gap: 6px;
+    margin-bottom: 14px;
+  }
+
+  .mode-switch {
+    margin-bottom: 14px;
+  }
+
+  .control-box {
+    padding: 9px 11px;
+  }
+
+  .control-desc {
+    font-size: 0.78rem;
   }
 
   .boss-bar-panel {
