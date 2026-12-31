@@ -1,3 +1,4 @@
+import { ALPHA_CENTAURI_WORLDS, drawRealisticPlanet, JOURNEY_LANDMARKS } from './celestials';
 import { drawCustomShip, getPaintOption } from './customization';
 import { CORRIDOR_HALF_H, ERAS, getWorldScale, TOTAL_DISTANCE_PX, WorldState, ZONES } from './types';
 
@@ -21,13 +22,6 @@ const BG_STARS: BgStar[] = Array.from({ length: 220 }, () => {
     hue: palette[Math.floor(Math.random() * palette.length)],
   };
 });
-
-const FOUR_PLANETS = [
-  { name: 'Renfrew', angle: -0.95, dist: 155, radius: 18, color: '#6ec6ff', pop: '54亿人' },
-  { name: 'Pelham', angle: -0.25, dist: 215, radius: 16, color: '#e8c27a', pop: '48亿人' },
-  { name: 'Blake', angle: 0.42, dist: 180, radius: 15, color: '#72e4ff', pop: '46亿人' },
-  { name: 'Endicott', angle: 1.05, dist: 235, radius: 17, color: '#6ce5b1', pop: '42亿人' },
-];
 
 export function renderWorld(
   ctx: CanvasRenderingContext2D,
@@ -146,36 +140,84 @@ export function renderWorld(
     }
   }
 
-  // Earth behind start
-  if (viewLeft < 350) {
-    const earthGrad = ctx.createRadialGradient(-90, 0, 20, -90, 0, 240);
-    earthGrad.addColorStop(0, '#9bd2f5');
-    earthGrad.addColorStop(0.45, '#2b6cb0');
-    earthGrad.addColorStop(0.75, 'rgba(43, 108, 176, 0.25)');
-    earthGrad.addColorStop(1, 'rgba(43, 108, 176, 0)');
-    ctx.fillStyle = earthGrad;
-    ctx.beginPath();
-    ctx.arc(-90, 0, 240, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(220, 236, 255, 0.78)';
-    ctx.font = '600 14px "Songti SC", Georgia, serif';
-    ctx.fillText('地球 · 启航点', -40, 145);
+  // Journey Celestial Landmarks (Earth -> Mars -> Jupiter -> Saturn -> Neptune -> Sedna -> Proxima b!)
+  for (const lm of JOURNEY_LANDMARKS) {
+    const cullPad = lm.radius * 3.2;
+    if (lm.worldX < viewLeft - cullPad || lm.worldX > viewRight + cullPad) continue;
+
+    ctx.save();
+    // Subtle red dwarf glow companion behind Proxima b
+    if (lm.id === 'proxima') {
+      const rdX = lm.worldX + 210;
+      const rdY = lm.worldY - 125;
+      const rdGrad = ctx.createRadialGradient(rdX, rdY, 6, rdX, rdY, 130);
+      rdGrad.addColorStop(0, 'rgba(255, 196, 168, 0.92)');
+      rdGrad.addColorStop(0.25, 'rgba(224, 86, 66, 0.45)');
+      rdGrad.addColorStop(1, 'rgba(224, 86, 66, 0)');
+      ctx.fillStyle = rdGrad;
+      ctx.beginPath();
+      ctx.arc(rdX, rdY, 130, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(248, 178, 158, 0.72)';
+      ctx.font = '600 11px "PingFang SC", system-ui, sans-serif';
+      ctx.fillText('比邻星红矮星', rdX - 32, rdY - 26);
+    }
+
+    ctx.globalAlpha = lm.id === 'earth' ? 0.94 : 0.86;
+    drawRealisticPlanet(ctx, lm.id, lm.worldX, lm.worldY, lm.radius, w.time, {
+      hasRing: lm.hasRing,
+      ringTilt: lm.ringTilt,
+      ringInner: lm.ringInner,
+      ringOuter: lm.ringOuter,
+      ringColorA: lm.ringColorA,
+      ringColorB: lm.ringColorB,
+    });
+    ctx.globalAlpha = 1;
+
+    // Refined astronomical label tucked cleanly near the planet
+    const labelY = lm.worldY < 0 ? lm.worldY + lm.radius + 26 : lm.worldY - lm.radius - 26;
+    ctx.fillStyle = 'rgba(236, 244, 255, 0.86)';
+    ctx.font = '700 14px "Songti SC", Georgia, serif';
+    ctx.fillText(`${lm.name} · ${lm.enName}`, lm.worldX - 58, labelY);
+    ctx.fillStyle = 'rgba(174, 196, 224, 0.74)';
+    ctx.font = '500 11px "PingFang SC", system-ui, sans-serif';
+    ctx.fillText(lm.subtitle, lm.worldX - 58, labelY + 16);
+    ctx.restore();
   }
 
-  // Alpha Centauri Destination Vista
-  if (viewRight > TOTAL_DISTANCE_PX - 1200) {
-    const cx = TOTAL_DISTANCE_PX + 240;
+  // Alpha Centauri Binary Star System & 4 Realistic Inhabited Worlds (4.37 LY Destination!)
+  if (viewRight > TOTAL_DISTANCE_PX - 1300) {
+    const cx = TOTAL_DISTANCE_PX + 260;
     const cy = 0;
-    const sunGrad = ctx.createRadialGradient(cx, cy, 12, cx, cy, 420);
-    sunGrad.addColorStop(0, 'rgba(255, 246, 220, 0.94)');
-    sunGrad.addColorStop(0.2, 'rgba(232, 194, 122, 0.56)');
-    sunGrad.addColorStop(0.5, 'rgba(114, 228, 255, 0.14)');
+
+    // Alpha Centauri A (golden-white primary star)
+    const sunGrad = ctx.createRadialGradient(cx, cy, 12, cx, cy, 430);
+    sunGrad.addColorStop(0, 'rgba(255, 248, 226, 0.96)');
+    sunGrad.addColorStop(0.18, 'rgba(236, 198, 126, 0.54)');
+    sunGrad.addColorStop(0.5, 'rgba(114, 228, 255, 0.13)');
     sunGrad.addColorStop(1, 'rgba(5, 9, 18, 0)');
     ctx.fillStyle = sunGrad;
     ctx.beginPath();
-    ctx.arc(cx, cy, 420, 0, Math.PI * 2);
+    ctx.arc(cx, cy, 430, 0, Math.PI * 2);
     ctx.fill();
 
+    // Alpha Centauri B (warm amber companion binary star)
+    const bx = cx + 92;
+    const by = cy - 78;
+    const sunBGrad = ctx.createRadialGradient(bx, by, 5, bx, by, 140);
+    sunBGrad.addColorStop(0, 'rgba(255, 234, 194, 0.94)');
+    sunBGrad.addColorStop(0.28, 'rgba(238, 164, 92, 0.44)');
+    sunBGrad.addColorStop(1, 'rgba(238, 164, 92, 0)');
+    ctx.fillStyle = sunBGrad;
+    ctx.beginPath();
+    ctx.arc(bx, by, 140, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(255, 236, 188, 0.85)';
+    ctx.font = '700 13px "Songti SC", Georgia, serif';
+    ctx.fillText('半人马座 α 双星系统（南门二 A/B）', cx - 108, cy - 265);
+
+    // Finish line gate
     ctx.strokeStyle = 'rgba(232, 194, 122, 0.5)';
     ctx.lineWidth = 2;
     ctx.setLineDash([10, 8]);
@@ -185,36 +227,26 @@ export function renderWorld(
     ctx.stroke();
     ctx.setLineDash([]);
 
-    FOUR_PLANETS.forEach((pl, idx) => {
-      const ang = pl.angle + Math.sin(w.time * 0.35 + idx) * 0.08;
+    // The 4 Photorealistic Habitable Worlds with City Lights (Renfrew, Pelham, Blake, Endicott)
+    ALPHA_CENTAURI_WORLDS.forEach((pl, idx) => {
+      const ang = pl.angle + Math.sin(w.time * 0.3 + idx) * 0.06;
       const px = cx - Math.cos(ang) * pl.dist;
       const py = cy + Math.sin(ang) * pl.dist;
-      ctx.strokeStyle = 'rgba(232, 194, 122, 0.18)';
+
+      ctx.strokeStyle = 'rgba(232, 194, 122, 0.16)';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.arc(cx, cy, pl.dist, 0, Math.PI * 2);
       ctx.stroke();
 
-      const pg = ctx.createRadialGradient(px, py, 2, px, py, pl.radius * 2);
-      pg.addColorStop(0, '#f8fbff');
-      pg.addColorStop(0.45, pl.color);
-      pg.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = pg;
-      ctx.beginPath();
-      ctx.arc(px, py, pl.radius * 2, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = pl.color;
-      ctx.beginPath();
-      ctx.arc(px, py, pl.radius, 0, Math.PI * 2);
-      ctx.fill();
+      drawRealisticPlanet(ctx, pl.id, px, py, pl.radius, w.time, { hasRing: pl.hasRing });
 
       ctx.fillStyle = '#fff5dc';
       ctx.font = '700 14px "Songti SC", Georgia, serif';
-      ctx.fillText(pl.name, px - 24, py - pl.radius - 10);
-      ctx.fillStyle = 'rgba(186, 214, 245, 0.85)';
-      ctx.font = '11px system-ui, sans-serif';
-      ctx.fillText(pl.pop, px - 18, py + pl.radius + 16);
+      ctx.fillText(pl.name, px - 28, py - pl.radius - 12);
+      ctx.fillStyle = 'rgba(186, 214, 245, 0.88)';
+      ctx.font = '500 11px "PingFang SC", system-ui, sans-serif';
+      ctx.fillText(pl.pop, px - 36, py + pl.radius + 18);
     });
   }
 
